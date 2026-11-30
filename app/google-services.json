@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "1046216943560",
+    "project_id": "smartwaste-iot-19fd8",
+    "storage_bucket": "smartwaste-iot-19fd8.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1046216943560:android:0247ab5d68c0a0ea7982fd",
+        "android_client_info": {
+          "package_name": "cl.inacap.smartwaste"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1046216943560-rioj8hhpjklnud2migv6l7p8rajhiq0v.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "cl.inacap.smartwaste",
+            "certificate_hash": "3ba4923dce9b4c7b92a38664c12193df5902b588"
+          }
+        },
+        {
+          "client_id": "1046216943560-ombnfhi0jur0s4iflghn6dmjppmufjuu.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBLrPspMwsUGN_RTsXCYeB1GY6djToy7eM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1046216943560-ombnfhi0jur0s4iflghn6dmjppmufjuu.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
