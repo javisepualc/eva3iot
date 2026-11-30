@@ -10,5 +10,6 @@ sealed class Screen(val route: String) {
     object Diagnosis : Screen("diagnosis")
     object TiltAlarm : Screen("tilt_alarm")
     object History : Screen("history")
+    object Containers : Screen("containers")
     object Settings : Screen("settings")
 }

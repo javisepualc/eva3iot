@@ -3,8 +3,10 @@ package cl.inacap.smartwaste.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cl.inacap.smartwaste.data.model.TelemetryData
+import cl.inacap.smartwaste.data.model.WasteBin
 import cl.inacap.smartwaste.data.model.WasteHistoryItem
 import cl.inacap.smartwaste.data.repository.WasteBinRepository
+import cl.inacap.smartwaste.util.SecurityPolicy
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,8 +16,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 enum class ConnectionType {
-    CLOUD, DIRECT_WIFI, SIMULATION
+    DIRECT_WIFI, CLOUD
 }
+
+private const val POLL_INTERVAL_MS = 1000L
 
 class WasteBinViewModel(
     private val repository: WasteBinRepository = WasteBinRepository()
@@ -24,35 +28,11 @@ class WasteBinViewModel(
     private val _telemetry = MutableStateFlow(TelemetryData(timestamp = 0L))
     val telemetry: StateFlow<TelemetryData> = _telemetry.asStateFlow()
 
-    private val _history = MutableStateFlow<List<WasteHistoryItem>>(
-        listOf(
-            WasteHistoryItem(
-                id = "vac_init_1",
-                fechaHora = System.currentTimeMillis() - 42 * 60 * 1000L,
-                usuarioNombre = "Carlos Méndez",
-                usuarioUid = "usr_aseo_1",
-                porcentajePrevio = 84,
-                duracionMinutos = 2
-            ),
-            WasteHistoryItem(
-                id = "vac_init_2",
-                fechaHora = System.currentTimeMillis() - 195 * 60 * 1000L,
-                usuarioNombre = "Javiera Sepúlveda",
-                usuarioUid = "usr_aseo_2",
-                porcentajePrevio = 78,
-                duracionMinutos = 2
-            ),
-            WasteHistoryItem(
-                id = "vac_init_3",
-                fechaHora = System.currentTimeMillis() - 24 * 3600 * 1000L - 15 * 60 * 1000L,
-                usuarioNombre = "Alexia González",
-                usuarioUid = "usr_aseo_3",
-                porcentajePrevio = 92,
-                duracionMinutos = 3
-            )
-        )
-    )
+    private val _history = MutableStateFlow<List<WasteHistoryItem>>(emptyList())
     val history: StateFlow<List<WasteHistoryItem>> = _history.asStateFlow()
+
+    private val _bins = MutableStateFlow<List<WasteBin>>(emptyList())
+    val bins: StateFlow<List<WasteBin>> = _bins.asStateFlow()
 
     private val _feedbackMessage = MutableStateFlow<String?>(null)
     val feedbackMessage: StateFlow<String?> = _feedbackMessage.asStateFlow()
@@ -60,12 +40,14 @@ class WasteBinViewModel(
     private val _isSendingCommand = MutableStateFlow(false)
     val isSendingCommand: StateFlow<Boolean> = _isSendingCommand.asStateFlow()
 
+    // Conexión predeterminada: Wi-Fi Directo hacia el ESP32 (192.168.4.1)
     private val _connectionType = MutableStateFlow(ConnectionType.DIRECT_WIFI)
     val connectionType: StateFlow<ConnectionType> = _connectionType.asStateFlow()
 
     private val _esp32Ip = MutableStateFlow("192.168.4.1")
     val esp32Ip: StateFlow<String> = _esp32Ip.asStateFlow()
 
+    // Estado de Supervisión y Parámetros de Edificio
     private val _alertaUrgente = MutableStateFlow(false)
     val alertaUrgente: StateFlow<Boolean> = _alertaUrgente.asStateFlow()
 
@@ -80,14 +62,20 @@ class WasteBinViewModel(
 
     private var pollingJob: Job? = null
     private var cloudJob: Job? = null
-    private var simulationJob: Job? = null
 
     init {
+        // Iniciar enlace reactivo directo con el ESP32 Gateway (192.168.4.1)
         connectDirectWifi("192.168.4.1")
 
         viewModelScope.launch {
+            repository.observeBins().collect { list ->
+                _bins.value = list
+            }
+        }
+
+        viewModelScope.launch {
             repository.observeHistory().collect { list ->
-                if (_connectionType.value != ConnectionType.SIMULATION && list.isNotEmpty()) {
+                if (list.isNotEmpty()) {
                     _history.value = list
                 }
             }
@@ -95,10 +83,8 @@ class WasteBinViewModel(
 
         viewModelScope.launch {
             repository.observeUrgentDisposalAlert().collect { (activa, supervisor) ->
-                if (_connectionType.value != ConnectionType.SIMULATION || activa) {
-                    _alertaUrgente.value = activa
-                    _alertaSupervisor.value = supervisor
-                }
+                _alertaUrgente.value = activa
+                _alertaSupervisor.value = supervisor
             }
         }
 
@@ -106,72 +92,6 @@ class WasteBinViewModel(
             repository.observeThresholdConfig().collect { (umbral, silenciado) ->
                 _umbralAlerta.value = umbral
                 _buzzerSilenciado.value = silenciado
-            }
-        }
-    }
-
-    fun startSimulation() {
-        stopAllJobs()
-        _connectionType.value = ConnectionType.SIMULATION
-        _feedbackMessage.value = "Modo Demostración activo: Telemetría simulada en tiempo real"
-
-        val now = System.currentTimeMillis()
-        _history.value = listOf(
-            WasteHistoryItem(
-                id = "sim_1",
-                fechaHora = now - 35 * 60 * 1000L,
-                usuarioNombre = "Carlos Méndez",
-                usuarioUid = "usr_aseo_1",
-                porcentajePrevio = 84,
-                duracionMinutos = 2
-            ),
-            WasteHistoryItem(
-                id = "sim_2",
-                fechaHora = now - 180 * 60 * 1000L,
-                usuarioNombre = "Javiera Sepúlveda",
-                usuarioUid = "usr_aseo_2",
-                porcentajePrevio = 78,
-                duracionMinutos = 2
-            ),
-            WasteHistoryItem(
-                id = "sim_3",
-                fechaHora = now - 24 * 3600 * 1000L - 10 * 60 * 1000L,
-                usuarioNombre = "Alexia González",
-                usuarioUid = "usr_aseo_3",
-                porcentajePrevio = 92,
-                duracionMinutos = 3
-            ),
-            WasteHistoryItem(
-                id = "sim_4",
-                fechaHora = now - 28 * 3600 * 1000L,
-                usuarioNombre = "Fernanda Contreras",
-                usuarioUid = "usr_aseo_3",
-                porcentajePrevio = 68,
-                duracionMinutos = 2
-            )
-        )
-
-        simulationJob = viewModelScope.launch {
-            var step = 0
-            while (isActive) {
-                val fill = 74 + (if (step % 2 == 0) 1 else -1)
-                val temp = 22.4 + (step % 3) * 0.2
-                val hum = 56.0 + (step % 2) * 1.5
-                val gas = 136 + (step % 4) * 2
-
-                _telemetry.value = _telemetry.value.copy(
-                    llenadoPorcentaje = fill,
-                    distanciaCm = 6.2,
-                    temperatura = Math.round(temp * 10.0) / 10.0,
-                    humedad = Math.round(hum * 10.0) / 10.0,
-                    gasADC = gas,
-                    lineaBaseGas = 110,
-                    volcado = false,
-                    presenciaDetectada = (step % 3 != 0),
-                    timestamp = System.currentTimeMillis()
-                )
-                delay(1500)
-                step++
             }
         }
     }
@@ -191,219 +111,180 @@ class WasteBinViewModel(
     private fun stopAllJobs() {
         cloudJob?.cancel()
         pollingJob?.cancel()
-        simulationJob?.cancel()
     }
 
-    fun connectDirectWifi(ip: String) {
-        val cleanIp = ip.trim().removePrefix("http://").removeSuffix("/")
+    // Conexión por IP local (HTTP hacia Nodo 2 Gateway ESP32)
+    fun connectDirectWifi(ip: String = "192.168.4.1") {
+        val cleanIp = if (ip.isBlank()) "192.168.4.1" else ip.trim().removePrefix("http://").removeSuffix("/")
         _esp32Ip.value = cleanIp
         stopAllJobs()
         _connectionType.value = ConnectionType.DIRECT_WIFI
-        _feedbackMessage.value = "Conectando al ESP32 en http://$cleanIp..."
+        _feedbackMessage.value = "Conectando al ESP32 (Wi-Fi: SmartWaste_IoT en http://$cleanIp)..."
 
         pollingJob = viewModelScope.launch {
             var consecutiveFailures = 0
             while (isActive) {
                 val result = repository.fetchDirectTelemetry(cleanIp)
                 result.onSuccess { data ->
+                    if (consecutiveFailures >= 2) {
+                        _feedbackMessage.value = "Enlace con el ESP32 restablecido"
+                    }
                     consecutiveFailures = 0
                     _telemetry.value = data
-                }.onFailure {
+                }.onFailure { error ->
                     consecutiveFailures++
-                    if (consecutiveFailures >= 3) {
+                    if (consecutiveFailures == 2) {
                         _telemetry.value = TelemetryData(timestamp = 0L)
+                        _feedbackMessage.value = "Sin enlace con el ESP32 (${error.message}). Reintentando..."
                     }
                 }
-                delay(1000)
+                // Reconexión automática con retroceso exponencial: 1 s en operación normal y
+                // hasta 16 s sin enlace, para no gastar batería ni radio en reintentos inútiles.
+                val backoff = if (consecutiveFailures == 0) POLL_INTERVAL_MS
+                    else (POLL_INTERVAL_MS shl (consecutiveFailures - 1).coerceAtMost(4))
+                delay(backoff)
             }
         }
     }
 
+    // Cambiar a escucha en Cloud Firestore
     fun switchToCloud() {
         startCloudListener()
         _feedbackMessage.value = "Modo Nube activado: Sincronizando con Firestore..."
     }
 
-    fun triggerLidOpening(seconds: Double = 4.0) {
-        viewModelScope.launch {
-            if (_telemetry.value.modoLimpieza) {
-                toggleCleaningMode(false)
-                return@launch
-            }
-            _isSendingCommand.value = true
-            _feedbackMessage.value = "Enviando orden de apertura al ESP32..."
-
-            when (_connectionType.value) {
-                ConnectionType.SIMULATION -> {
-                    delay(400)
-                    _isSendingCommand.value = false
-                    _feedbackMessage.value = "Tapa abriendo a 90° (${seconds.toInt()}s)"
-                    _telemetry.value = _telemetry.value.copy(tapaAbierta = true)
-                    viewModelScope.launch {
-                        delay((seconds * 1000).toLong())
-                        _telemetry.value = _telemetry.value.copy(tapaAbierta = false)
-                        _feedbackMessage.value = "Tapa cerrada suavemente a 0°"
-                    }
-                }
-                ConnectionType.DIRECT_WIFI -> {
-                    val result = repository.sendDirectCommand(_esp32Ip.value, "abrir", "{\"accion\":\"ABRIR_TAPA\"}")
-                    _isSendingCommand.value = false
-                    result.onSuccess {
-                        _feedbackMessage.value = "Tapa abriendo a 90° (${seconds.toInt()}s)"
-                        _telemetry.value = _telemetry.value.copy(tapaAbierta = true)
-                    }.onFailure {
-                        _feedbackMessage.value = "Error al comunicar con ESP32 en http://${_esp32Ip.value}"
-                    }
-                }
-                ConnectionType.CLOUD -> {
-                    val result = repository.sendOpenLidCommand(seconds)
-                    _isSendingCommand.value = false
-                    result.onSuccess {
-                        _feedbackMessage.value = "Orden enviada: Tapa abriendo (${seconds.toInt()}s)"
-                    }.onFailure {
-                        _feedbackMessage.value = "Error al enviar comando"
-                    }
-                }
-            }
-        }
-    }
-
-    fun toggleCleaningMode(enabled: Boolean) {
+    /**
+     * Ejecuta una orden sobre el actuador por el canal activo (Wi-Fi directo o nube) y
+     * muestra el resultado REAL de la operación: nunca se informa éxito si el envío falló.
+     */
+    private fun runCommand(
+        pendingMsg: String,
+        successMsg: String,
+        direct: suspend (ip: String) -> Result<Unit>,
+        cloud: suspend () -> Result<Unit>,
+        onSuccess: () -> Unit = {}
+    ) {
         viewModelScope.launch {
             _isSendingCommand.value = true
-            when (_connectionType.value) {
-                ConnectionType.SIMULATION -> {
-                    delay(300)
-                    _isSendingCommand.value = false
-                    _telemetry.value = _telemetry.value.copy(modoLimpieza = enabled, tapaAbierta = enabled)
-                    _feedbackMessage.value = if (enabled) "Modo Limpieza activado (Tapa a 90°)" else "Modo Limpieza finalizado"
-                }
-                ConnectionType.DIRECT_WIFI -> {
-                    val endpoint = if (enabled) "limpieza/activar" else "limpieza/desactivar"
-                    repository.sendDirectCommand(_esp32Ip.value, endpoint)
-                    _isSendingCommand.value = false
-                    _telemetry.value = _telemetry.value.copy(modoLimpieza = enabled, tapaAbierta = enabled)
-                    _feedbackMessage.value = if (enabled) "Modo Limpieza activado" else "Modo Limpieza finalizado"
-                }
-                ConnectionType.CLOUD -> {
-                    val result = repository.setCleaningMode(enabled)
-                    _isSendingCommand.value = false
-                    result.onSuccess {
-                        _feedbackMessage.value = if (enabled) "Modo Limpieza activado en Cloud" else "Modo Limpieza finalizado"
-                    }.onFailure {
-                        _feedbackMessage.value = "Error al actualizar Modo Limpieza"
-                    }
-                }
+            _feedbackMessage.value = pendingMsg
+
+            // Intento prioritario por HTTP directo al ESP32 (modo local / SoftAP)
+            val directResult = direct(_esp32Ip.value)
+            val result = if (directResult.isSuccess) {
+                directResult
+            } else if (_connectionType.value == ConnectionType.CLOUD) {
+                cloud()
+            } else {
+                directResult
+            }
+
+            _isSendingCommand.value = false
+            result.onSuccess {
+                onSuccess()
+                _feedbackMessage.value = successMsg
+            }.onFailure { error ->
+                _feedbackMessage.value = "Sin enlace con el ESP32. Conéctate a la Wi-Fi 'SmartWaste_IoT' (clave: Sw-Talca#2026!iot)"
             }
         }
     }
 
-    fun testBuzzer() {
-        viewModelScope.launch {
-            _isSendingCommand.value = true
-            _feedbackMessage.value = "Enviando señal al buzzer..."
-            when (_connectionType.value) {
-                ConnectionType.SIMULATION -> {
-                    delay(250)
-                    _isSendingCommand.value = false
-                    _feedbackMessage.value = "Sonido emitido en el zumbador (GPIO 33)."
-                }
-                ConnectionType.DIRECT_WIFI -> {
-                    repository.sendDirectCommand(_esp32Ip.value, "buzzer")
-                    _isSendingCommand.value = false
-                    _feedbackMessage.value = "Sonido emitido en el ESP32."
-                }
-                ConnectionType.CLOUD -> {
-                    val result = repository.sendBuzzerTest()
-                    _isSendingCommand.value = false
-                    result.onSuccess {
-                        _feedbackMessage.value = "Sonido emitido en el ESP32."
-                    }.onFailure {
-                        _feedbackMessage.value = "No se pudo comunicar con el buzzer."
-                    }
-                }
+    // Comando para abrir la tapa del basurero
+    fun triggerLidOpening(seconds: Double = 4.0) = runCommand(
+        pendingMsg = "Enviando orden de apertura al ESP32...",
+        successMsg = "Orden recibida: tapa abriendo (${seconds.toInt()}s)",
+        direct = { ip -> repository.sendDirectCommand(ip, "abrir", "{\"accion\":\"ABRIR_TAPA\"}") },
+        cloud = { repository.sendOpenLidCommand(seconds) },
+        onSuccess = {
+            if (_connectionType.value == ConnectionType.DIRECT_WIFI) {
+                _telemetry.value = _telemetry.value.copy(tapaAbierta = true)
             }
         }
-    }
+    )
 
-    fun toggleProximitySensor(enabled: Boolean) {
-        viewModelScope.launch {
-            when (_connectionType.value) {
-                ConnectionType.SIMULATION -> {
-                    delay(200)
-                    _telemetry.value = _telemetry.value.copy(presenciaDetectada = enabled)
-                    _feedbackMessage.value = if (enabled) "Sensor IR activado" else "Sensor IR desactivado"
-                }
-                ConnectionType.DIRECT_WIFI -> {
-                    val endpoint = if (enabled) "sensores/ir/activar" else "sensores/ir/desactivar"
-                    repository.sendDirectCommand(_esp32Ip.value, endpoint)
-                    _feedbackMessage.value = if (enabled) "Sensor IR activado" else "Sensor IR desactivado"
-                }
-                ConnectionType.CLOUD -> {
-                    repository.setProximitySensor(enabled)
-                    _feedbackMessage.value = if (enabled) "Sensor IR activado (Cloud)" else "Sensor IR desactivado"
-                }
+    // Activar o desactivar modo limpieza
+    fun toggleCleaningMode(enabled: Boolean) = runCommand(
+        pendingMsg = if (enabled) "Activando Modo Limpieza..." else "Finalizando Modo Limpieza...",
+        successMsg = if (enabled) "Modo Limpieza activado" else "Modo Limpieza finalizado",
+        direct = { ip -> repository.sendDirectCommand(ip, if (enabled) "limpieza/activar" else "limpieza/desactivar") },
+        cloud = { repository.setCleaningMode(enabled) },
+        onSuccess = {
+            if (_connectionType.value == ConnectionType.DIRECT_WIFI) {
+                _telemetry.value = _telemetry.value.copy(modoLimpieza = enabled, tapaAbierta = enabled)
             }
         }
-    }
+    )
 
-    fun confirmReposition() {
-        viewModelScope.launch {
-            when (_connectionType.value) {
-                ConnectionType.SIMULATION -> {
-                    delay(200)
-                    _telemetry.value = _telemetry.value.copy(volcado = false)
-                    _feedbackMessage.value = "Alarma de inclinación restablecida."
-                }
-                ConnectionType.DIRECT_WIFI -> {
-                    repository.sendDirectCommand(_esp32Ip.value, "reset_volcado")
-                    _telemetry.value = _telemetry.value.copy(volcado = false)
-                    _feedbackMessage.value = "Alarma de inclinación restablecida."
-                }
-                ConnectionType.CLOUD -> {
-                    repository.resetTiltAlarm()
-                    _telemetry.value = _telemetry.value.copy(volcado = false)
-                    _feedbackMessage.value = "Alarma de inclinación restablecida."
-                }
-            }
+    // Prueba del zumbador
+    fun testBuzzer() = runCommand(
+        pendingMsg = "Enviando señal al buzzer...",
+        successMsg = "Pitido de prueba emitido en el ESP32",
+        direct = { ip -> repository.sendDirectCommand(ip, "buzzer") },
+        cloud = { repository.sendBuzzerTest() }
+    )
+
+    // Conmutar sensor de proximidad IR (Nodo 1)
+    fun toggleProximitySensor(enabled: Boolean) = runCommand(
+        pendingMsg = "Actualizando sensor IR...",
+        successMsg = if (enabled) "Sensor IR activado" else "Sensor IR desactivado",
+        direct = { ip -> repository.sendDirectCommand(ip, if (enabled) "sensores/ir/activar" else "sensores/ir/desactivar") },
+        cloud = { repository.setProximitySensor(enabled) }
+    )
+
+    // Restablecer alarma de inclinación
+    fun confirmReposition() = runCommand(
+        pendingMsg = "Restableciendo alarma de inclinación...",
+        successMsg = "Alarma de inclinación restablecida",
+        direct = { ip -> repository.sendDirectCommand(ip, "reset_volcado") },
+        cloud = { repository.resetTiltAlarm() },
+        onSuccess = { _telemetry.value = _telemetry.value.copy(volcado = false) }
+    )
+
+    // Enviar mensaje o aviso a la pantalla TFT del ESP32 (texto saneado antes de enviarlo)
+    fun sendTftMessage(mensaje: String) {
+        val limpio = SecurityPolicy.sanitizeDeviceText(mensaje)
+        if (limpio.isEmpty()) {
+            _feedbackMessage.value = "El aviso no contiene caracteres válidos"
+            return
         }
+        runCommand(
+            pendingMsg = "Enviando aviso a pantalla TFT...",
+            successMsg = "Aviso emitido en pantalla TFT: \"$limpio\"",
+            direct = { ip ->
+                val json = org.json.JSONObject().apply { put("mensaje", limpio) }.toString()
+                repository.sendDirectCommand(ip, "mensaje", json)
+            },
+            cloud = { repository.sendTftMessage(limpio) }
+        )
     }
 
+    // Registrar vaciado en el historial
     fun registerDisposal(userName: String, userUid: String) {
         viewModelScope.launch {
             _isSendingCommand.value = true
             val prevFill = _telemetry.value.llenadoPorcentaje
-            val uName = userName.ifBlank { "Auxiliar de Aseo" }
-            val uUid = userUid.ifBlank { "usr_local" }
 
-            val newItem = WasteHistoryItem(
-                id = "vac_" + System.currentTimeMillis(),
-                fechaHora = System.currentTimeMillis(),
-                usuarioNombre = uName,
-                usuarioUid = uUid,
-                porcentajePrevio = prevFill,
-                duracionMinutos = 2
-            )
-            _history.value = listOf(newItem) + _history.value
-            _telemetry.value = _telemetry.value.copy(llenadoPorcentaje = 0, distanciaCm = 24.0)
-
-            if (_connectionType.value == ConnectionType.DIRECT_WIFI) {
-                repository.sendDirectCommand(_esp32Ip.value, "vaciado")
+            // Aviso al gateway para reiniciar contador en la TFT (no bloquea el registro)
+            val deviceResult = when (_connectionType.value) {
+                ConnectionType.DIRECT_WIFI -> repository.sendDirectCommand(_esp32Ip.value, "vaciado")
+                ConnectionType.CLOUD -> repository.sendDisposalCommand()
             }
 
-            repository.recordDisposal(uName, uUid, prevFill)
-
+            val result = repository.recordDisposal(userName, userUid, prevFill)
             _isSendingCommand.value = false
 
-            if (_alertaUrgente.value) {
-                cancelarAlertaUrgente()
-                _feedbackMessage.value = "Vaciado registrado. Alerta prioritaria resuelta ($prevFill%)."
-            } else {
-                _feedbackMessage.value = "Vaciado registrado correctamente ($prevFill%)."
+            result.onSuccess { synced ->
+                if (_alertaUrgente.value) cancelarAlertaUrgente()
+                _telemetry.value = _telemetry.value.copy(llenadoPorcentaje = 0)
+                val base = if (synced) "Vaciado registrado en la nube ($prevFill%)."
+                    else "Vaciado guardado localmente; se sincronizará al recuperar conexión ($prevFill%)."
+                _feedbackMessage.value = if (deviceResult.isFailure) "$base Aviso al ESP32 no entregado." else base
+            }.onFailure { error ->
+                _feedbackMessage.value = "No se pudo registrar el vaciado: ${error.message}"
             }
         }
     }
 
+    // Funciones de Supervisión
     fun solicitarVaciadoUrgente(supervisorNombre: String) {
         viewModelScope.launch {
             _alertaUrgente.value = true
@@ -423,7 +304,7 @@ class WasteBinViewModel(
     }
 
     fun setUmbralAlerta(nuevoUmbral: Int) {
-        _umbralAlerta.value = nuevoUmbral
+        _umbralAlerta.value = nuevoUmbral.coerceIn(50, 100)
     }
 
     fun toggleBuzzerSede(silenciado: Boolean) {
@@ -434,13 +315,55 @@ class WasteBinViewModel(
         viewModelScope.launch {
             _feedbackMessage.value = "Guardando parámetros de sede en Firestore..."
             val result = repository.updateThresholdConfig(_umbralAlerta.value, _buzzerSilenciado.value)
-            result.onSuccess {
-                _feedbackMessage.value = "Parámetros de sede guardados en la nube."
-            }.onFailure {
-                _feedbackMessage.value = "Parámetros guardados localmente."
+            result.onSuccess { synced ->
+                _feedbackMessage.value = if (synced) "Parámetros de sede guardados en la nube."
+                    else "Parámetros guardados localmente; se sincronizarán al reconectar."
+            }.onFailure { error ->
+                _feedbackMessage.value = "No se pudieron guardar los parámetros: ${error.message}"
             }
         }
     }
+
+    // MÉTODOS CRUD DE CONTENEDORES (FIRESTORE)
+
+    fun addBin(nombre: String, ubicacion: String, tipoResiduo: String, capacidad: Int, umbral: Int) {
+        viewModelScope.launch {
+            val bin = WasteBin(
+                nombre = nombre.trim(),
+                ubicacion = ubicacion.trim(),
+                tipoResiduo = tipoResiduo,
+                capacidadLitros = capacidad,
+                umbralAlerta = umbral
+            )
+            _feedbackMessage.value = crudMessage(repository.addBin(bin), "Contenedor \"$nombre\" registrado")
+        }
+    }
+
+    fun updateBin(id: String, nombre: String, ubicacion: String, tipoResiduo: String, capacidad: Int, umbral: Int) {
+        viewModelScope.launch {
+            val bin = WasteBin(
+                id = id,
+                nombre = nombre.trim(),
+                ubicacion = ubicacion.trim(),
+                tipoResiduo = tipoResiduo,
+                capacidadLitros = capacidad,
+                umbralAlerta = umbral
+            )
+            _feedbackMessage.value = crudMessage(repository.updateBin(bin), "Contenedor \"$nombre\" actualizado")
+        }
+    }
+
+    fun deleteBin(id: String) {
+        viewModelScope.launch {
+            _feedbackMessage.value = crudMessage(repository.deleteBin(id), "Contenedor eliminado")
+        }
+    }
+
+    private fun crudMessage(result: Result<Boolean>, okText: String): String =
+        result.fold(
+            onSuccess = { synced -> if (synced) "$okText en Firestore" else "$okText (pendiente de sincronizar)" },
+            onFailure = { "Operación rechazada: ${it.message}" }
+        )
 
     fun clearFeedback() {
         _feedbackMessage.value = null

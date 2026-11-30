@@ -1,5 +1,7 @@
 package cl.inacap.smartwaste.ui.navigation
 
+import cl.inacap.smartwaste.ui.screens.containers.ContainersScreen
+
 import androidx.compose.runtime.Composable
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -63,6 +65,12 @@ fun NavGraph(
         }
         composable(Screen.History.route) {
             HistoryScreen(navController = navController, viewModel = wasteBinViewModel)
+        }
+        composable(Screen.Containers.route) {
+            ContainersScreen(
+                navController = navController,
+                viewModel = wasteBinViewModel
+            )
         }
         composable(Screen.Settings.route) {
             SettingsScreen(navController = navController, authViewModel = authViewModel)

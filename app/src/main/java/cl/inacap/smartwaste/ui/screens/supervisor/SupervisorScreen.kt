@@ -457,6 +457,66 @@ fun SupervisorScreen(
             SoftCard(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
+                elevation = 4.dp,
+                pastelTint = PastelMintLight.copy(alpha = 0.35f),
+                borderColor = PastelMintBorder
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            shape = CircleShape,
+                            color = PastelMintLight,
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.LocationOn,
+                                    contentDescription = null,
+                                    tint = PastelMintDark,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "Puntos Limpios y Ubicaciones",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = SlateTextPrimary
+                            )
+                            Text(
+                                text = "Gestionar contenedores del edificio",
+                                fontSize = 11.sp,
+                                color = SlateTextSecondary
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { navController.navigate(Screen.Containers.route) },
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, PastelMintDark),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "Gestionar",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = PastelMintDark
+                        )
+                    }
+                }
+            }
+
+            SoftCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
                 elevation = 5.dp
             ) {
                 Column(modifier = Modifier.padding(18.dp)) {
