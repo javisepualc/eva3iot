@@ -86,24 +86,14 @@ class AuthRepository(
                         return Result.failure(Exception("Contraseña incorrecta"))
                     }
                 }
-                val defaultRole = when {
-                    cleanEmail.contains("supervisor") -> UserRole.SUPERVISOR.code
-                    cleanEmail.contains("admin") -> UserRole.ADMIN.code
-                    else -> UserRole.ASEO.code
-                }
-                val fallbackUser = User(
-                    uid = "usr_" + Math.abs(cleanEmail.hashCode()),
-                    nombre = cleanEmail.substringBefore("@").replaceFirstChar { it.uppercase() },
-                    email = cleanEmail,
-                    rol = defaultRole,
-                    activo = true,
-                    fechaRegistro = System.currentTimeMillis()
-                )
-                localUsers[cleanEmail] = Pair(fallbackUser, pass)
-                localLoggedUser = fallbackUser
-                return Result.success(fallbackUser)
+                return Result.failure(Exception("No se pudo verificar la cuenta"))
             }
-            Result.failure(e)
+            val mensaje = when (e) {
+                is FirebaseAuthException -> "Correo o contraseña incorrectos"
+                is com.google.firebase.FirebaseNetworkException -> "Sin conexión a internet. Intenta de nuevo."
+                else -> e.message ?: "No se pudo iniciar sesión"
+            }
+            Result.failure(Exception(mensaje))
         }
     }
 
@@ -234,14 +224,13 @@ class AuthRepository(
     val currentUid: String?
         get() = auth.currentUser?.uid ?: localLoggedUser?.uid
 
+    // Solo se usa el modo local si Firebase NO está configurado (clave o proyecto inválidos).
+    // Una contraseña incorrecta, un usuario inexistente o la falta de red NO activan el modo local.
     private fun isOfflineOrConfigFallback(e: Exception): Boolean {
         val msg = (e.message ?: "").lowercase()
         return msg.contains("api key not valid") ||
                msg.contains("invalid api key") ||
-               msg.contains("permission_denied") ||
                msg.contains("project not found") ||
-               msg.contains("bad request") ||
-               msg.contains("network error") ||
-               e is FirebaseAuthException
+               msg.contains("configuration_not_found")
     }
 }

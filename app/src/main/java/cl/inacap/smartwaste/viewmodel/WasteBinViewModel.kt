@@ -63,17 +63,37 @@ class WasteBinViewModel(
     private var pollingJob: Job? = null
     private var cloudJob: Job? = null
 
+    private val observerJobs = mutableListOf<Job>()
+
+    private val authListener = com.google.firebase.auth.FirebaseAuth.AuthStateListener { auth ->
+        if (auth.currentUser != null) {
+            startFirestoreObservers()
+            if (_connectionType.value == ConnectionType.CLOUD) startCloudListener()
+        } else {
+            observerJobs.forEach { it.cancel() }
+            observerJobs.clear()
+        }
+    }
+
     init {
         // Iniciar enlace reactivo directo con el ESP32 Gateway (192.168.4.1)
         connectDirectWifi("192.168.4.1")
 
-        viewModelScope.launch {
+        // Los listeners de Firestore se (re)inician cada vez que hay una sesión activa:
+        // si se crean sin sesión o tras cerrar sesión, las reglas los rechazan y quedan detenidos.
+        com.google.firebase.auth.FirebaseAuth.getInstance().addAuthStateListener(authListener)
+    }
+
+    private fun startFirestoreObservers() {
+        observerJobs.forEach { it.cancel() }
+        observerJobs.clear()
+        observerJobs += viewModelScope.launch {
             repository.observeBins().collect { list ->
                 _bins.value = list
             }
         }
 
-        viewModelScope.launch {
+        observerJobs += viewModelScope.launch {
             repository.observeHistory().collect { list ->
                 if (list.isNotEmpty()) {
                     _history.value = list
@@ -81,14 +101,14 @@ class WasteBinViewModel(
             }
         }
 
-        viewModelScope.launch {
+        observerJobs += viewModelScope.launch {
             repository.observeUrgentDisposalAlert().collect { (activa, supervisor) ->
                 _alertaUrgente.value = activa
                 _alertaSupervisor.value = supervisor
             }
         }
 
-        viewModelScope.launch {
+        observerJobs += viewModelScope.launch {
             repository.observeThresholdConfig().collect { (umbral, silenciado) ->
                 _umbralAlerta.value = umbral
                 _buzzerSilenciado.value = silenciado
@@ -371,6 +391,7 @@ class WasteBinViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        com.google.firebase.auth.FirebaseAuth.getInstance().removeAuthStateListener(authListener)
         stopAllJobs()
     }
 }

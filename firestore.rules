@@ -1,0 +1,43 @@
+// =============================================================================
+// SmartWaste IoT - Reglas de seguridad de Cloud Firestore (ISO/IEC 27001 A.5.15 / 27400)
+// Publicar en: Firebase Console > Firestore Database > Reglas  (o `firebase deploy --only firestore:rules`)
+// =============================================================================
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function userDoc() { return get(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function hasRole(roles) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && userDoc().data.rol in roles;
+    }
+
+    // Perfiles: cada usuario solo lee/crea el suyo y NUNCA puede elevar su propio rol.
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || hasRole(['admin']));
+      allow create: if signedIn() && request.auth.uid == uid
+                    && request.resource.data.rol == 'aseo';
+      allow update: if (signedIn() && request.auth.uid == uid
+                        && request.resource.data.rol == resource.data.rol)
+                    || hasRole(['admin']);
+      allow delete: if hasRole(['admin']);
+    }
+
+    // Telemetría, comandos, historial y búfer del dispositivo: solo usuarios autenticados
+    // (app y cuenta del puente gateway). La configuración de sede solo la cambia supervisor/admin.
+    // Nota: en Firestore las reglas superpuestas se combinan con OR, por eso se usa una sola regla.
+    match /dispositivos/{device}/{coleccion}/{docId} {
+      allow read: if signedIn();
+      allow write: if signedIn()
+                   && (coleccion != 'configuracion' || hasRole(['supervisor', 'admin']));
+    }
+
+    // Inventario de contenedores: lectura autenticada, cambios solo supervisor/admin.
+    match /contenedores/{id} {
+      allow read: if signedIn();
+      allow write: if hasRole(['supervisor', 'admin']);
+    }
+  }
+}

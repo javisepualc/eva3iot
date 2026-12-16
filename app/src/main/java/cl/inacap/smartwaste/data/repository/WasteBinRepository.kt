@@ -372,7 +372,10 @@ class WasteBinRepository(
                     _binsFlow.value = list
                     trySend(list)
                 } else if (snapshot != null && snapshot.isEmpty) {
-                    trySend(_binsFlow.value)
+                    // La colección quedó vacía (por ejemplo, se borró el último contenedor)
+                    _localBins.clear()
+                    _binsFlow.value = emptyList()
+                    trySend(emptyList())
                 }
             }
         } catch (e: Exception) {

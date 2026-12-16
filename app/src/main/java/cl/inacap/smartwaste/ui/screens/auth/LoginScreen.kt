@@ -43,8 +43,8 @@ fun LoginScreen(
     viewModel: AuthViewModel
 ) {
     val context = LocalContext.current
-    var email by remember { mutableStateOf("operador@inacapmail.cl") }
-    var password by remember { mutableStateOf("123456") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
 
     val uiState by viewModel.uiState.collectAsState()
